@@ -17,7 +17,7 @@ jobs:
         clojure: ['1.10', '1.11', '1.12']
     name: JDK ${{ matrix.jdk }} / Clojure ${{ matrix.clojure }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - name: Set up JDK ${{ matrix.jdk }}
         uses: actions/setup-java@v6
@@ -48,7 +48,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - name: Set up JDK
         uses: actions/setup-java@v6
