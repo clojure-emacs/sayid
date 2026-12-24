@@ -433,6 +433,84 @@
     (expect 'sayid-send-and-message :not :to-have-been-called)
     (expect 'cider-inspect-expr :not :to-have-been-called)))
 
+(describe "sayid--jump-to-file"
+  (before-each
+    (spy-on 'cider-nrepl-op-supported-p :and-return-value t)
+    (spy-on 'cider-find-file :and-return-value 'the-buffer)
+    (spy-on 'cider-jump-to))
+
+  (it "opens the URL the middleware resolves the recorded file to"
+    (spy-on 'sayid-req-get-value
+            :and-return-value "jar:file:/m2/lib.jar!/my/ns.clj")
+    (sayid--jump-to-file "my/ns.clj" 3)
+    (expect 'sayid-req-get-value :to-have-been-called-with
+            '("op" "sayid-resolve-file" "file" "my/ns.clj"))
+    (expect 'cider-find-file :to-have-been-called-with
+            "jar:file:/m2/lib.jar!/my/ns.clj")
+    (expect 'cider-jump-to :to-have-been-called-with 'the-buffer '(3)))
+
+  (it "hands over an absolute file the server can't see"
+    ;; e.g. a buffer evaluated over TRAMP, whose path only Emacs can reach
+    (spy-on 'sayid-req-get-value :and-return-value "")
+    (sayid--jump-to-file "/ssh:host:/proj/src/my/ns.clj" 3)
+    (expect 'cider-find-file :to-have-been-called-with
+            "/ssh:host:/proj/src/my/ns.clj")
+    (expect 'cider-jump-to :to-have-been-called-with 'the-buffer '(3)))
+
+  (it "hands over an absolute file as it is when the middleware predates the op"
+    (spy-on 'cider-nrepl-op-supported-p :and-return-value nil)
+    (spy-on 'sayid-req-get-value)
+    (sayid--jump-to-file "/src/my/ns.clj" nil)
+    (expect 'sayid-req-get-value :not :to-have-been-called)
+    (expect 'cider-find-file :to-have-been-called-with "/src/my/ns.clj")
+    (expect 'cider-jump-to :to-have-been-called-with 'the-buffer nil))
+
+  (it "looks a relative file up under the source roots when the middleware predates the op"
+    (let* ((root (make-temp-file "sayid-root" t))
+           (file (file-name-concat root "my/ns.clj")))
+      (unwind-protect
+          (progn
+            (make-directory (file-name-directory file) t)
+            (write-region "" nil file)
+            (spy-on 'cider-nrepl-op-supported-p :and-return-value nil)
+            (spy-on 'sayid-req-get-value :and-return-value (list "/nowhere" root))
+            (sayid--jump-to-file "my/ns.clj" 3)
+            (expect 'sayid-req-get-value :to-have-been-called-with
+                    '("op" "sayid-find-all-ns-roots"))
+            (expect 'cider-find-file :to-have-been-called-with file))
+        (delete-directory root t))))
+
+  (it "errors when the middleware can't resolve the file"
+    (spy-on 'sayid-req-get-value :and-return-value "")
+    (expect (sayid--jump-to-file "NO_SOURCE_PATH" 1) :to-throw 'user-error)
+    (expect 'cider-find-file :not :to-have-been-called)
+    (expect 'cider-jump-to :not :to-have-been-called))
+
+  (it "errors without asking the server when no file was recorded"
+    (expect (sayid--jump-to-file nil nil) :to-throw 'user-error)
+    (expect 'cider-nrepl-op-supported-p :not :to-have-been-called)))
+
+(describe "sayid-gen-instance-expr"
+  (before-each
+    (spy-on 'sayid-req-get-value :and-return-value "(my.ns/f $s/a)")
+    (spy-on 'message))
+
+  (it "copies the expression and jumps to the source"
+    (spy-on 'sayid-buffer-nav-from-point)
+    (with-temp-buffer (sayid-gen-instance-expr))
+    (expect (current-kill 0) :to-equal "(my.ns/f $s/a)")
+    (expect 'sayid-buffer-nav-from-point :to-have-been-called)
+    (expect 'message :to-have-been-called-with
+            "Written to kill ring: %s" "(my.ns/f $s/a)"))
+
+  (it "still copies the expression when the source can't be found"
+    (spy-on 'sayid-buffer-nav-from-point
+            :and-call-fake (lambda () (user-error "Source file not found: x")))
+    (with-temp-buffer (sayid-gen-instance-expr))
+    (expect (current-kill 0) :to-equal "(my.ns/f $s/a)")
+    (expect 'message :to-have-been-called-with
+            "Written to kill ring: %s (source file not found)" "(my.ns/f $s/a)")))
+
 (describe "sayid-tree--query-title"
   (it "names the query kind and selector"
     (expect (sayid-tree--query-title "fn" "my.ns/foo" "")

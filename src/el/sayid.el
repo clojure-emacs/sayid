@@ -608,15 +608,8 @@ form.  Shows the return value, or the thrown cause when it threw."
 
 (defun sayid-tree--jump-to-source (call)
   "Jump to the source location recorded in CALL."
-  (let* ((file (nrepl-dict-get call "file"))
-         (line (nrepl-dict-get call "line"))
-         (xfile (and file (sayid-find-existing-file file))))
-    (if xfile
-        (progn
-          (pop-to-buffer (find-file-noselect xfile))
-          (goto-char (point-min))
-          (when line (forward-line (1- line))))
-      (user-error "Source file not found: %s" (or file "<unknown>")))))
+  (sayid--jump-to-file (nrepl-dict-get call "file")
+                       (nrepl-dict-get call "line")))
 
 (defun sayid-tree--make-node (call)
   "Make a `cider-tree-view-node' from CALL, a `sayid-get-workspace-data' node.
@@ -1074,28 +1067,47 @@ Asks for confirmation first, since there is no way back."
   (interactive)
   (sayid-send-and-message (list "op" "sayid-diff-traces")))
 
-(defun sayid-find-existing-file (path)
-  "Try to find a file at PATH, which may be absolute or relative.
-A relative PATH is resolved against the project's namespace source roots."
-  (if (file-exists-p path)
-      path
-    (seq-find #'file-exists-p
-              (mapcar (lambda (root) (file-name-concat root path))
-                      (sayid-req-get-value (list "op" "sayid-find-all-ns-roots"))))))
+(defun sayid--find-under-ns-roots (file)
+  "Find the relative FILE under the source roots of the loaded namespaces.
+Only for a middleware that predates the `sayid-resolve-file' op."
+  (seq-find #'file-exists-p
+            (mapcar (lambda (root) (file-name-concat root file))
+                    (sayid-req-get-value (list "op" "sayid-find-all-ns-roots")))))
+
+(defun sayid--resolve-file (file)
+  "Return something `cider-find-file' can open for FILE, or nil.
+FILE is the file a function was defined in, as recorded on its var: a
+classpath-relative path for namespaces loaded with `require', and the
+buffer's own file for code CIDER evaluated from a buffer.  The middleware
+resolves it to a `file:' or `jar:' URL, so sources inside dependency jars
+open too.  An absolute FILE the server can't see (a remote buffer, or a
+path inside a container) is handed over as it is, since Emacs may still
+reach it.  With a middleware that predates the `sayid-resolve-file' op, a
+relative FILE is looked up under the source roots of the loaded namespaces."
+  (when (and file (not (string-empty-p file)))
+    (or (if (cider-nrepl-op-supported-p "sayid-resolve-file")
+            (let ((url (sayid-req-get-value (list "op" "sayid-resolve-file"
+                                                  "file" file))))
+              (and (stringp url) (not (string-empty-p url)) url))
+          (unless (file-name-absolute-p file)
+            (sayid--find-under-ns-roots file)))
+        (and (file-name-absolute-p file) file))))
+
+(defun sayid--jump-to-file (file line)
+  "Visit FILE, as recorded on a traced var, at LINE.
+Signal a `user-error' when the source can't be found, e.g. for a function
+evaluated at the REPL."
+  (if-let* ((url (sayid--resolve-file file))
+            (buf (cider-find-file url)))
+      (cider-jump-to buf (and line (cons line nil)))
+    (user-error "Source file not found: %s" (or file "<unknown>"))))
 
 ;;;###autoload
 (defun sayid-buffer-nav-from-point ()
   "Navigate from sayid buffer to function source."
   (interactive)
-  (let* ((file (get-text-property (point) 'src-file))
-         (line (get-text-property (point) 'src-line))
-         (xfile (sayid-find-existing-file file)))
-    (if xfile
-        (progn
-          (pop-to-buffer (find-file-noselect xfile))
-          (goto-char (point-min))
-          (forward-line (- line 1)))
-      (user-error "File not found: %s" file))))
+  (sayid--jump-to-file (get-text-property (point) 'src-file)
+                       (get-text-property (point) 'src-line)))
 
 ;;;###autoload
 (defun sayid-buffer-nav-to-prev ()
@@ -1227,23 +1239,19 @@ With a prefix ARG, also prompt for a query modifier."
 Place the expression in the kill ring and, when the function's source
 file can be found, jump to it."
   (interactive)
-  (let* ((expr (sayid-req-get-value (list "op" "sayid-gen-instance-expr"
-                                          "trace-id" (get-text-property (point) 'id))))
-         (file (get-text-property (point) 'src-file))
-         (xfile (and file (sayid-find-existing-file file))))
-    (cond
-     ((or (null expr) (string= "" expr))
-      (message "Sayid couldn't generate a reproduction expression here"))
-     ;; The reproduction expression is the main payload, so confirm it last -
-     ;; otherwise a failed source jump would clobber the kill-ring message.
-     (xfile
+  (let ((expr (sayid-req-get-value (list "op" "sayid-gen-instance-expr"
+                                         "trace-id" (get-text-property (point) 'id)))))
+    (if (or (null expr) (string= "" expr))
+        (message "Sayid couldn't generate a reproduction expression here")
       (kill-new expr)
-      (sayid-buffer-nav-from-point)
-      (message "Written to kill ring: %s" expr))
-     (t
-      (kill-new expr)
-      (message "Written to kill ring: %s (source file not found; eval the file to jump to it)"
-               expr)))))
+      ;; The reproduction expression is the main payload, so confirm it last -
+      ;; otherwise a failed source jump would clobber the kill-ring message.
+      (condition-case nil
+          (progn
+            (sayid-buffer-nav-from-point)
+            (message "Written to kill ring: %s" expr))
+        (user-error
+         (message "Written to kill ring: %s (source file not found)" expr))))))
 
 (defun sayid--buf-cycle (cycle-fn)
   "Move to another saved buffer state, choosing it with CYCLE-FN."

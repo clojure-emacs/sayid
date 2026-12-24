@@ -141,6 +141,23 @@
 (t/deftest version-op-returns-the-version-string
   (t/is (= sd/version (captured-value "sayid-version" {}))))
 
+(t/deftest resolve-file-finds-sources-on-disk-and-in-jars
+  (let [resolve-file #(captured-value "sayid-resolve-file" {:file %})]
+    (t/testing "a namespace loaded with require has a classpath-relative file"
+      (let [file (:file (meta #'ns1/func1))]
+        (t/is (= "sayid/test_ns1.clj" file))
+        (t/is (re-find #"^file:/.*/test/sayid/test_ns1\.clj$" (resolve-file file)))))
+    (t/testing "an absolute path (code loaded from a buffer) stays on disk"
+      (let [f (.getAbsoluteFile (java.io.File. "project.clj"))]
+        (t/is (= (str (.toURI f)) (resolve-file (str f))))))
+    (t/testing "a dependency's source resolves to an entry inside its jar"
+      (t/is (re-find #"^jar:file:/.*\.jar!/clojure/core\.clj$"
+                     (resolve-file "clojure/core.clj"))))
+    (t/testing "there's nothing to resolve for code evaluated at the REPL"
+      (t/is (= "" (resolve-file "NO_SOURCE_PATH")))
+      (t/is (= "" (resolve-file "/no/such/file.clj")))
+      (t/is (= "" (resolve-file nil))))))
+
 ;;; --- Data ops (initiative 3) ------------------------------------------------
 
 (defn- bencode-roundtrips?
