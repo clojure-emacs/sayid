@@ -40,14 +40,6 @@
                  line
                  column)))))
 
-(defn get-src-file-path
-  [s]
-  (let [s' (clojure.string/replace s #"^file:" "")]
-    (if (.exists (java.io.File. s'))
-      s'
-      (when-let [r (clojure.java.io/resource s')]
-        (.getPath r)))))
-
 (defn file-url
   "Resolve FILE, the `:file` a var was defined with, to a URL an editor can open:
   `file:` for a file on disk, `jar:` for an entry inside a jar.  FILE is absolute
