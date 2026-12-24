@@ -30,7 +30,7 @@ jobs:
       # installed by version either (the lein script at its tag still says
       # 2.12.1-SNAPSHOT), so keep the JDK 8 jobs on 2.12.0.
       - name: Install Leiningen
-        uses: DeLaGuardo/setup-clojure@13.7.0
+        uses: DeLaGuardo/setup-clojure@13.8.0
         with:
           lein: ${{ matrix.jdk == 8 && '2.12.0' || 'latest' }}
 
@@ -57,7 +57,7 @@ jobs:
           java-version: 21
 
       - name: Install Leiningen
-        uses: DeLaGuardo/setup-clojure@13.7.0
+        uses: DeLaGuardo/setup-clojure@13.8.0
         with:
           lein: latest
 
