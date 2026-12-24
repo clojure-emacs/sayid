@@ -301,6 +301,21 @@ Resolve the symbol at the cursor and report its metadata. Params: `source`,
 Replies with the distinct source roots of the loaded namespaces (e.g.
 `["src" "test"]`), handy for offering a directory to scan.
 
+> [!WARNING]
+> Deprecated. The roots are inferred from vars loaded from a file on disk, so
+> there are none on a fresh REPL and sources inside jars are never found. The
+> Emacs client only falls back on it with a middleware that predates
+> `sayid-resolve-file`; use that op to locate a source instead.
+
+### `sayid-resolve-file`
+
+Resolve the `file` of a recorded call or a traced function to a URL an editor
+can open. Param: `file`. Replies with a `file:` URL for a file on disk, or a
+`jar:` URL (e.g. `jar:file:/path/to/lib.jar!/my/ns.clj`) for a source inside a
+dependency's jar. Relative files are looked up on the classpath, which is where
+`require`d namespaces record them. Replies with an empty string when there's no
+such file, e.g. for code evaluated at the REPL.
+
 ### `sayid-show-traced`
 
 Render the list of what's currently traced. Optional param: `ns` (limit to one
