@@ -25,10 +25,14 @@ jobs:
           distribution: temurin
           java-version: ${{ matrix.jdk }}
 
+      # Leiningen 2.13.1 calls `Path.of` (a Java 11 API) when it writes the pom
+      # properties for `lein test`, which breaks on JDK 8. 2.13.0 can't be
+      # installed by version either (the lein script at its tag still says
+      # 2.12.1-SNAPSHOT), so keep the JDK 8 jobs on 2.12.0.
       - name: Install Leiningen
         uses: DeLaGuardo/setup-clojure@13.7.0
         with:
-          lein: latest
+          lein: ${{ matrix.jdk == 8 && '2.12.0' || 'latest' }}
 
       - name: Cache Maven dependencies
         uses: actions/cache@v6
