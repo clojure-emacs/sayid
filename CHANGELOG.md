@@ -1,5 +1,16 @@
 # Change Log
 
+## unreleased
+
+### Changes
+
+* [#31](https://github.com/clojure-emacs/sayid/issues/31): Jumping to source from the Sayid views goes through `cider-jump-to`, like CIDER's own tree views do, so it follows `cider-jump-to-pop-to-buffer-actions` and `M-,` brings you back.
+* [#31](https://github.com/clojure-emacs/sayid/issues/31): Deprecate the `sayid-find-all-ns-roots` op, which the client now falls back on only with an older middleware; `sayid-resolve-file` locates sources instead.
+
+### Bugs fixed
+
+* [#31](https://github.com/clojure-emacs/sayid/issues/31): Jumping to a traced function's source now works on a fresh REPL and for functions inside dependency jars (in the text view too): the middleware resolves the recorded file to a URL (the new `sayid-resolve-file` op) and the client opens it with `cider-find-file`, instead of guessing source roots from the loaded namespaces.
+
 ## [0.8.0] - 2026-07-17
 
 ### Changes

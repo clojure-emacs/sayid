@@ -433,6 +433,114 @@
     (expect 'sayid-send-and-message :not :to-have-been-called)
     (expect 'cider-inspect-expr :not :to-have-been-called)))
 
+(describe "sayid--jump-to-file"
+  (before-each
+    (spy-on 'cider-nrepl-op-supported-p :and-return-value t)
+    (spy-on 'cider-find-file :and-return-value 'the-buffer)
+    (spy-on 'cider-jump-to))
+
+  (it "opens the URL the middleware resolves the recorded file to"
+    (spy-on 'sayid-req-get-value
+            :and-return-value "jar:file:/m2/lib.jar!/my/ns.clj")
+    (sayid--jump-to-file "my/ns.clj" 3)
+    (expect 'sayid-req-get-value :to-have-been-called-with
+            '("op" "sayid-resolve-file" "file" "my/ns.clj"))
+    (expect 'cider-find-file :to-have-been-called-with
+            "jar:file:/m2/lib.jar!/my/ns.clj")
+    (expect 'cider-jump-to :to-have-been-called-with 'the-buffer '(3)))
+
+  (it "opens a file Emacs can see without asking the server"
+    ;; e.g. a trace cached in a buffer after the REPL is gone
+    (let ((file (make-temp-file "sayid-src" nil ".clj")))
+      (unwind-protect
+          (progn
+            (spy-on 'sayid-req-get-value)
+            (spy-on 'find-file-noselect :and-return-value 'the-local-buffer)
+            (sayid--jump-to-file file 3)
+            (expect 'cider-nrepl-op-supported-p :not :to-have-been-called)
+            (expect 'sayid-req-get-value :not :to-have-been-called)
+            ;; `cider-find-file' would apply `cider-path-translations' to it
+            (expect 'cider-find-file :not :to-have-been-called)
+            (expect 'find-file-noselect :to-have-been-called-with file)
+            (expect 'cider-jump-to :to-have-been-called-with
+                    'the-local-buffer '(3)))
+        (delete-file file))))
+
+  (it "finds a relative file under the buffer's directory without asking the server"
+    (let* ((default-directory (file-name-as-directory
+                               (make-temp-file "sayid-proj" t)))
+           (file (expand-file-name "my/ns.clj")))
+      (unwind-protect
+          (progn
+            (make-directory (file-name-directory file) t)
+            (write-region "" nil file)
+            (spy-on 'sayid-req-get-value)
+            (spy-on 'find-file-noselect :and-return-value 'the-local-buffer)
+            (sayid--jump-to-file "my/ns.clj" nil)
+            (expect 'sayid-req-get-value :not :to-have-been-called)
+            (expect 'find-file-noselect :to-have-been-called-with "my/ns.clj")
+            (expect 'cider-jump-to :to-have-been-called-with
+                    'the-local-buffer nil))
+        (delete-directory default-directory t))))
+
+  (it "hands an absolute file Emacs can't see to cider-find-file as it is"
+    ;; it may still map it through TRAMP or the path translations
+    (spy-on 'sayid-req-get-value)
+    (sayid--jump-to-file "/no/such/proj/src/my/ns.clj" nil)
+    (expect 'sayid-req-get-value :not :to-have-been-called)
+    (expect 'cider-find-file :to-have-been-called-with
+            "/no/such/proj/src/my/ns.clj")
+    (expect 'cider-jump-to :to-have-been-called-with 'the-buffer nil))
+
+  (it "looks a relative file up under the source roots when the middleware predates the op"
+    (let* ((root (make-temp-file "sayid-root" t))
+           (file (file-name-concat root "my/ns.clj")))
+      (unwind-protect
+          (progn
+            (make-directory (file-name-directory file) t)
+            (write-region "" nil file)
+            (spy-on 'cider-nrepl-op-supported-p :and-return-value nil)
+            (spy-on 'sayid-req-get-value :and-return-value (list "/nowhere" root))
+            (spy-on 'find-file-noselect :and-return-value 'the-local-buffer)
+            (sayid--jump-to-file "my/ns.clj" 3)
+            (expect 'sayid-req-get-value :to-have-been-called-with
+                    '("op" "sayid-find-all-ns-roots"))
+            (expect 'find-file-noselect :to-have-been-called-with file)
+            (expect 'cider-find-file :not :to-have-been-called))
+        (delete-directory root t))))
+
+  (it "errors when the middleware can't resolve the file"
+    (spy-on 'sayid-req-get-value :and-return-value "")
+    (expect (sayid--jump-to-file "NO_SOURCE_PATH" 1) :to-throw 'user-error)
+    (expect 'cider-find-file :not :to-have-been-called)
+    (expect 'cider-jump-to :not :to-have-been-called))
+
+  (it "errors without asking the server when no file was recorded"
+    (expect (sayid--jump-to-file nil nil) :to-throw 'user-error)
+    (expect 'cider-nrepl-op-supported-p :not :to-have-been-called)))
+
+(describe "sayid-gen-instance-expr"
+  (before-each
+    (spy-on 'sayid-req-get-value :and-return-value "(my.ns/f $s/a)")
+    (spy-on 'kill-new)
+    (spy-on 'message))
+
+  (it "copies the expression and jumps to the source"
+    (spy-on 'sayid-buffer-nav-from-point)
+    (with-temp-buffer (sayid-gen-instance-expr))
+    (expect 'kill-new :to-have-been-called-with "(my.ns/f $s/a)")
+    (expect 'sayid-buffer-nav-from-point :to-have-been-called)
+    (expect 'message :to-have-been-called-with
+            "Written to kill ring: %s" "(my.ns/f $s/a)"))
+
+  (it "still copies the expression when the source can't be found"
+    (spy-on 'sayid-buffer-nav-from-point
+            :and-call-fake (lambda () (user-error "Source file not found: x")))
+    (with-temp-buffer (sayid-gen-instance-expr))
+    (expect 'kill-new :to-have-been-called-with "(my.ns/f $s/a)")
+    (expect 'message :to-have-been-called-with
+            "Written to kill ring: %s (source file not found)" "(my.ns/f $s/a)")))
+
 (describe "sayid-tree--query-title"
   (it "names the query kind and selector"
     (expect (sayid-tree--query-title "fn" "my.ns/foo" "")

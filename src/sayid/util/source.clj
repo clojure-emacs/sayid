@@ -47,3 +47,17 @@
       s'
       (when-let [r (clojure.java.io/resource s')]
         (.getPath r)))))
+
+(defn file-url
+  "Resolve FILE, the `:file` a var was defined with, to a URL an editor can open:
+  `file:` for a file on disk, `jar:` for an entry inside a jar.  FILE is absolute
+  for code loaded from a buffer, and relative to the classpath for namespaces
+  loaded with `require`.  Returns nil when there's no such file, e.g. for code
+  evaluated at the REPL (`NO_SOURCE_PATH`)."
+  [file]
+  (when-not (clojure.string/blank? file)
+    (let [f (clojure.java.io/file file)]
+      (or (when-not (.isAbsolute f)
+            (some-> (clojure.java.io/resource file) str))
+          (when (.exists f)
+            (str (.toURI f)))))))

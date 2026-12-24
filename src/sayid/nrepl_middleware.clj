@@ -18,6 +18,7 @@
    [sayid.trace :as tr]
    [sayid.util.find-ns :as find-ns]
    [sayid.util.other :as util]
+   [sayid.util.source :as src]
    [sayid.util.sym :as sym]
    [sayid.view :as v]
    [nrepl.middleware :refer [set-descriptor!]]
@@ -451,6 +452,13 @@ whose trace fell out of sync with the workspace's traced sets."
 (defn ^:nrepl sayid-find-all-ns-roots
   [{:keys [transport] :as msg}]
   (reply:clj->nrepl msg (find-all-ns-roots)))
+
+(defn ^:nrepl sayid-resolve-file
+  "Resolve MSG's `file` (a recorded call's or traced fn's `file`) to a `file:` or
+  `jar:` URL the client can open.  Replies with an empty string when there's no
+  such file."
+  [{:keys [file] :as msg}]
+  (reply:clj->nrepl msg (src/file-url file)))
 
 (defn ^:nrepl sayid-gen-instance-expr
   [{:keys [transport trace-id] :as msg}]
