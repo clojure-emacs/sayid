@@ -4,7 +4,6 @@
   rendered nREPL ops."
   (:require [sayid.view :as v]
             [sayid.util.other :as util]
-            [sayid.util.source :as src]
             [tamarin.core :as tam]
             [clojure.zip :as z]
             clojure.set
@@ -137,9 +136,6 @@
                                (:name v))
                   :path path
                   :header header?)
-           (update-in [:file] #(if (string? %)
-                                 (src/get-src-file-path %)
-                                 %))
            (assoc $
                   :line-meta? true)))
 
