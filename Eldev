@@ -9,7 +9,9 @@
 (eldev-use-package-archive 'nongnu-elpa)
 (eldev-use-package-archive 'melpa-stable)
 
-;; Test with a recent stable CIDER from MELPA Stable.
+;; Stable archives win by default, so the tests run against the latest releases
+;; (CIDER's included).  `eldev --unstable' prefers the development archives
+;; instead, which carry CIDER's snapshot; the CIDER snapshot job in CI uses it.
 (eldev-use-package-archive 'melpa-unstable)
 
 ;; The Emacs Lisp test suite uses Buttercup, like CIDER's.  Its tests live under

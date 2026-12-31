@@ -36,3 +36,23 @@ jobs:
 
       - name: Run the test suite
         run: eldev -dtT test
+
+  # The client against the development snapshots of CIDER (and of its other
+  # dependencies), to catch CIDER changes before they're released.
+  # Informational, like Emacs master: a snapshot can break for reasons of its
+  # own.
+  cider-snapshot:
+    runs-on: ubuntu-latest
+    container:
+      image: silex/emacs:30.1-ci-eldev
+    continue-on-error: true
+    # A hang wouldn't turn the run red, so don't let one sit for hours.
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Byte-compile the client
+        run: eldev -dtT --unstable -p compile --warnings-as-errors
+
+      - name: Run the test suite
+        run: eldev -dtT --unstable test
